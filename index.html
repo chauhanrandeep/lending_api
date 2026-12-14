@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Where the Lending API is hosted. This is the local mock-server.js; change it to use the real API. -->
+<meta name="api-base-url" content="http://localhost:8080">
+<title>Lending quotes</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f4f6f5, #121615);
+    --surface: light-dark(#ffffff, #1b211f);
+    --text: light-dark(#17211e, #e6ecea);
+    --muted: light-dark(#56645f, #9aaaa4);
+    --line: light-dark(#d5dcd9, #333d39);
+    --field: light-dark(#83918c, #6b7a74);
+    --accent: light-dark(#0b6150, #6fd0b8);
+    --on-accent: light-dark(#ffffff, #0c1f1a);
+    --bad: light-dark(#a32014, #ff9d90);
+    --bad-bg: light-dark(#fdefed, #35201d);
+    --good: light-dark(#0f6640, #7fd6a6);
+    --good-bg: light-dark(#e6f4ec, #1a3226);
+    --wait: light-dark(#7a4b00, #f0c070);
+    --wait-bg: light-dark(#fdf3df, #352a15);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 70rem; margin: 0 auto; padding: 2rem 1rem 4rem; display: grid; gap: 1.5rem; }
+  main > * { min-width: 0; }
+  header { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; justify-content: space-between; }
+  h1 { font-size: 1.75rem; line-height: 1.2; margin: 0; }
+  h2 { font-size: 1.125rem; margin: 0; }
+  section { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 1.25rem; }
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 1rem; margin: 1rem 0; }
+  label { display: grid; gap: .25rem; font-size: .875rem; font-weight: 600; }
+  input, select {
+    width: 100%; min-height: 2.75rem; padding: .5rem .75rem; font: inherit; font-size: 1rem; font-weight: 400;
+    color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 6px;
+  }
+  button {
+    min-height: 2.75rem; padding: .5rem 1.25rem; font: inherit; font-weight: 600; cursor: pointer;
+    border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: var(--on-accent);
+  }
+  button.quiet { background: transparent; color: var(--accent); }
+  button:disabled { opacity: .6; cursor: progress; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .muted { color: var(--muted); margin: .75rem 0 0; }
+  #created:empty { display: none; }
+  #created { margin: 1rem 0 0; color: var(--good); overflow-wrap: anywhere; }
+  #error-section.has-error { background: var(--bad-bg); border-color: var(--bad); }
+  #error-section.has-error h2 { color: var(--bad); }
+  #error-text { margin: .75rem 0 0; font-size: 1.0625rem; overflow-wrap: anywhere; }
+  dl { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: .75rem 0 0; }
+  dt { font-size: .8125rem; color: var(--muted); }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  .scroll { overflow-x: auto; margin-top: 1rem; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: .625rem .75rem; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { font-size: .8125rem; color: var(--muted); }
+  tbody tr:last-child td { border-bottom: 0; }
+  .num { text-align: right; }
+  .id { font: .8125rem ui-monospace, Menlo, Consolas, monospace; }
+  .status { padding: .125rem .5rem; border-radius: 4px; font-size: .8125rem; font-weight: 600; color: var(--wait); background: var(--wait-bg); }
+  .status.good { color: var(--good); background: var(--good-bg); }
+  .status.bad { color: var(--bad); background: var(--bad-bg); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Lending quotes</h1>
+    <label>API key
+      <input id="api-key" type="password" autocomplete="off" spellcheck="false">
+    </label>
+  </header>
+
+  <section aria-labelledby="form-title">
+    <h2 id="form-title">New quote</h2>
+    <form id="quote-form">
+      <div class="fields">
+        <label>Loan amount
+          <input name="loanAmount" type="number" inputmode="decimal" min="0.01" step="0.01" required>
+        </label>
+        <label>Loan term (months)
+          <input name="loanTermInMonths" type="number" inputmode="numeric" min="1" max="2147483647" step="1" required>
+        </label>
+        <label>Risk band
+          <select name="riskBand" required>
+            <option value="">Select a risk band</option>
+            <option value="LOW">Low</option>
+            <option value="MEDIUM">Medium</option>
+            <option value="HIGH">High</option>
+          </select>
+        </label>
+      </div>
+      <button id="submit" type="submit">Generate Quote</button>
+      <p id="created" role="status"></p>
+    </form>
+  </section>
+
+  <section id="error-section" aria-labelledby="error-title">
+    <h2 id="error-title">Errors</h2>
+    <div id="error-body" role="alert"></div>
+    <p id="no-error" class="muted">No errors.</p>
+  </section>
+
+  <section aria-labelledby="list-title">
+    <div class="bar">
+      <h2 id="list-title">Submitted quotes</h2>
+      <button id="refresh" class="quiet" type="button">Refresh</button>
+    </div>
+    <p id="list-message" class="muted" role="status"></p>
+    <div id="table-wrap" class="scroll" tabindex="0" role="region" aria-labelledby="list-title" hidden>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Quote ID</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="num">Loan amount</th>
+            <th scope="col" class="num">Term (months)</th>
+            <th scope="col">Risk band</th>
+            <th scope="col" class="num">Rate</th>
+            <th scope="col" class="num">Commission</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const form = $('quote-form');
+const keyInput = $('api-key');
+const baseUrl = document.querySelector('meta[name="api-base-url"]').content.replace(/\/+$/, '');
+const ENDPOINT = `${baseUrl}/v1/lending/applications`;
+
+const STATUS_TONE = { ACCEPTED: 'good', APPROVED: 'good', REJECTED: 'bad' };
+const money = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const label = (value) => {
+  const text = String(value).replaceAll('_', ' ').toLowerCase();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
+
+/* ---------- API ---------- */
+
+// Resolves with the response body, or throws { http, code, status, description, quoteId }.
+async function callApi(body) {
+  const headers = { Accept: 'application/json' };
+  const key = keyInput.value.trim();
+  if (key) headers['api-key'] = key;
+  const options = { headers };
+  if (body) {
+    headers['Content-Type'] = 'application/json';
+    options.method = 'POST';
+    options.body = JSON.stringify(body);
+  }
+
+  let response;
+  try {
+    response = await fetch(ENDPOINT, options);
+  } catch {
+    throw { description: 'Could not reach the Lending API. Check that it is running and that it accepts requests from this page.' };
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw { description: 'The API returned an error without any details.', ...data, http: response.status };
+  }
+  if (!data) throw { http: response.status, description: 'The API returned a response that could not be read.' };
+  return data;
+}
+
+/* ---------- Errors ---------- */
+
+// The source is tracked so a successful list refresh does not hide a failed submission.
+let errorSource = null;
+
+function showError(source, title, error) {
+  errorSource = source;
+  const details = [
+    ['Error code', error.code],
+    ['Status', error.status && label(error.status)],
+    ['Quote ID', error.quoteId],
+    ['HTTP status', error.http],
+  ].filter(([, value]) => value != null && value !== '');
+
+  const text = document.createElement('p');
+  text.id = 'error-text';
+  text.textContent = error.description ?? String(error);
+  const list = document.createElement('dl');
+  for (const [name, value] of details) {
+    const item = document.createElement('div');
+    const dt = document.createElement('dt');
+    const dd = document.createElement('dd');
+    dt.textContent = name;
+    dd.textContent = value;
+    item.append(dt, dd);
+    list.append(item);
+  }
+  $('error-title').textContent = title;
+  $('error-body').replaceChildren(text, ...(details.length ? [list] : []));
+  $('error-section').classList.add('has-error');
+  $('no-error').hidden = true;
+}
+
+function clearError(source) {
+  if (source && source !== errorSource) return;
+  errorSource = null;
+  $('error-title').textContent = 'Errors';
+  $('error-body').replaceChildren();
+  $('error-section').classList.remove('has-error');
+  $('no-error').hidden = false;
+}
+
+/* ---------- Quote list ---------- */
+
+function renderQuotes(quotes) {
+  $('rows').replaceChildren(...quotes.map((quote) => {
+    const row = document.createElement('tr');
+    const cell = (text, className = '') => {
+      const td = document.createElement('td');
+      td.className = className;
+      td.textContent = text;
+      row.append(td);
+      return td;
+    };
+    cell(quote.quoteId, 'id');
+    const badge = document.createElement('span');
+    badge.className = `status ${STATUS_TONE[quote.status] ?? ''}`;
+    badge.textContent = label(quote.status);
+    cell('').append(badge);
+    // A quote whose application failed can be missing any of these.
+    const optional = (value, format = String) => (value == null ? '—' : format(value));
+    cell(optional(quote.loanAmount, money.format), 'num');
+    cell(optional(quote.loanTermInMonths), 'num');
+    cell(optional(quote.riskBand, label));
+    cell(optional(quote.commissionRate, (rate) => `${rate}%`), 'num');
+    cell(optional(quote.totalCommission, money.format), 'num');
+    return row;
+  }));
+  $('table-wrap').hidden = quotes.length === 0;
+  $('list-message').textContent = quotes.length ? '' : 'No quotes yet. Create one above.';
+  $('list-message').hidden = quotes.length > 0;
+}
+
+// Only the latest request may update the list, so a slow older response cannot overwrite it.
+let latestLoad = 0;
+
+async function loadQuotes() {
+  const load = ++latestLoad;
+  $('refresh').disabled = true;
+  try {
+    const { quotes } = await callApi();
+    if (load !== latestLoad) return;
+    renderQuotes(quotes);
+    clearError('list');
+  } catch (error) {
+    if (load !== latestLoad) return;
+    showError('list', 'Could not load quotes', error);
+    if ($('table-wrap').hidden) {
+      $('list-message').hidden = false;
+      $('list-message').textContent = 'Quotes could not be loaded.';
+    }
+  } finally {
+    if (load === latestLoad) $('refresh').disabled = false;
+  }
+}
+
+/* ---------- Events ---------- */
+
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = $('submit');
+  if (button.disabled) return;
+  button.disabled = true;
+  button.textContent = 'Generating Quote…';
+  $('created').textContent = '';
+  clearError();
+
+  try {
+    const quote = await callApi({
+      loanAmount: form.elements.loanAmount.valueAsNumber,
+      loanTermInMonths: form.elements.loanTermInMonths.valueAsNumber,
+      riskBand: form.elements.riskBand.value,
+    });
+    if (!quote.quoteId) throw { description: 'The API accepted the request but did not return a quoteId.' };
+    form.reset();
+    $('created').textContent =
+      `Quote ${quote.quoteId} created. Commission is ${money.format(quote.totalCommission)} at ${quote.commissionRate}%.`;
+    loadQuotes();
+  } catch (error) {
+    showError('submit', 'Could not create the quote', error);
+    if (error.quoteId) loadQuotes(); // The failed application was still given a quote, so list it.
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Generate Quote';
+  }
+});
+
+$('refresh').addEventListener('click', loadQuotes);
+
+// A different key may see different quotes, so start the list again.
+function keyChanged() {
+  sessionStorage.setItem('lending-api-key', keyInput.value.trim());
+  latestLoad++;
+  $('refresh').disabled = false;
+  $('created').textContent = '';
+  clearError();
+  renderQuotes([]);
+  if (keyInput.value.trim()) {
+    $('list-message').textContent = 'Loading quotes…';
+    loadQuotes();
+  } else {
+    $('list-message').textContent = 'Enter your API key to see your quotes.';
+  }
+}
+keyInput.addEventListener('change', keyChanged);
+keyInput.value = sessionStorage.getItem('lending-api-key') ?? '';
+keyChanged();
+</script>
+</body>
+</html>

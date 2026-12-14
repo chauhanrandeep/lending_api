@@ -1,0 +1,454 @@
+openapi: 3.0.3
+
+info:
+  title: Lending API
+  description: Accepts loan applications and returns a commission quote.
+  version: 1.0.0
+
+servers:
+  - url: https://api.example.com
+    description: Production (placeholder)
+  - url: http://localhost:8080
+    description: Local development
+
+security:
+  - ApiKeyAuth: []
+
+tags:
+  - name: Lending
+    description: Loan applications and commission quotes
+
+paths:
+  /v1/lending/applications:
+    post:
+      tags:
+        - Lending
+      summary: Submit a loan application
+      description: >-
+        Calculates the commission for a loan from its amount, term and risk
+        band, and returns it as a quote.
+
+
+        **Note:** loanAmount must be a valid currency amount from $100 to
+        $1,000,000 inclusive, with at most two decimal places. Any other value
+        returns a 400 error with status REJECTED.
+
+
+        **Note:** loanTermInMonths must be an integer from 3 to 360 inclusive.
+        Any other value returns a 400 error with status REJECTED.
+
+
+        **Success:** a 201 response has status PROCESSING or APPROVED.
+
+
+        **Errors:** every 4xx error has status REJECTED and does not include a
+        quoteId. Every 5xx error has status ACCEPTED, SUBMITTED or PROCESSING
+        and includes a quoteId. An application that fails with a 5xx error is
+        kept, and the GET endpoint returns it without a commission.
+      operationId: createLendingApplication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LendingApplicationRequest'
+            example:
+              loanAmount: 25000.00
+              loanTermInMonths: 36
+              riskBand: MEDIUM
+      responses:
+        '201':
+          description: Quote created. The status is PROCESSING or APPROVED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LendingApplicationResponse'
+              examples:
+                processing:
+                  summary: Quote is being processed
+                  value:
+                    quoteId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+                    commissionRate: 2.5
+                    totalCommission: 625.00
+                    status: PROCESSING
+                approved:
+                  summary: Quote is approved
+                  value:
+                    quoteId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+                    commissionRate: 2.5
+                    totalCommission: 625.00
+                    status: APPROVED
+        '400':
+          description: >-
+            The request is malformed or fails validation. The status is
+            REJECTED and no quoteId is returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RejectedError'
+              examples:
+                invalidLoanAmount:
+                  summary: loanAmount is invalid or out of range
+                  value:
+                    code: 4000
+                    status: REJECTED
+                    description: loanAmount must be a valid currency amount from $100 to $1,000,000, with at most two decimal places
+                invalidLoanTerm:
+                  summary: loanTermInMonths is invalid or out of range
+                  value:
+                    code: 4000
+                    status: REJECTED
+                    description: loanTermInMonths must be an integer from 3 to 360
+                invalidRiskBand:
+                  summary: riskBand is invalid
+                  value:
+                    code: 4000
+                    status: REJECTED
+                    description: riskBand must be one of LOW, MEDIUM, HIGH
+        '401':
+          description: >-
+            The api-key header is missing or invalid. The status is REJECTED
+            and no quoteId is returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RejectedError'
+              example:
+                code: 4010
+                status: REJECTED
+                description: The api-key header is missing or invalid
+        '500':
+          description: >-
+            Unexpected server error. The status is ACCEPTED, SUBMITTED or
+            PROCESSING, depending on the stage the application had reached, and
+            a quoteId is returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerError'
+              examples:
+                submitted:
+                  summary: Failed after the application was submitted
+                  value:
+                    quoteId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+                    code: 5000
+                    status: SUBMITTED
+                    description: An unexpected error occurred while calculating the commission
+                accepted:
+                  summary: Failed after the application was accepted
+                  value:
+                    quoteId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+                    code: 5000
+                    status: ACCEPTED
+                    description: An unexpected error occurred while calculating the commission
+                processing:
+                  summary: Failed while the application was being processed
+                  value:
+                    quoteId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+                    code: 5000
+                    status: PROCESSING
+                    description: An unexpected error occurred while calculating the commission
+
+    get:
+      tags:
+        - Lending
+      summary: Retrieve all quotes
+      description: >-
+        Returns every quote with its original application details, commission
+        and current status. This includes applications that failed with a 5xx
+        error, which have no commission. The list is empty when there are no
+        quotes.
+      operationId: listQuotes
+      responses:
+        '200':
+          description: Quotes retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteList'
+              example:
+                quotes:
+                  - quoteId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+                    loanAmount: 25000.00
+                    loanTermInMonths: 36
+                    riskBand: MEDIUM
+                    commissionRate: 2.5
+                    totalCommission: 625.00
+                    status: PROCESSING
+                  - quoteId: 9b2d7c1e-4a3f-4e8b-9c6d-1f2e3a4b5c6d
+                    loanAmount: 10000.00
+                    loanTermInMonths: 12
+                    riskBand: LOW
+                    commissionRate: 1.5
+                    totalCommission: 150.00
+                    status: APPROVED
+                  - quoteId: 5c1e8f3a-2b6d-4c7e-8a9f-0d1c2b3a4e5f
+                    loanAmount: 5000.00
+                    loanTermInMonths: 24
+                    riskBand: HIGH
+                    status: SUBMITTED
+        '401':
+          $ref: '#/components/responses/RetrievalUnauthorized'
+        '500':
+          $ref: '#/components/responses/RetrievalServerError'
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: api-key
+      description: >-
+        Required on every request. Each API client is issued its own unique
+        key, which must not be shared between clients.
+
+  responses:
+    RetrievalUnauthorized:
+      description: The api-key header is missing or invalid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RetrievalError'
+          example:
+            code: 4010
+            description: The api-key header is missing or invalid
+    RetrievalServerError:
+      description: Unexpected server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RetrievalError'
+          example:
+            code: 5001
+            description: An unexpected error occurred while retrieving quotes
+
+  schemas:
+    LendingApplicationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - loanAmount
+        - loanTermInMonths
+        - riskBand
+      properties:
+        loanAmount:
+          type: number
+          description: >-
+            Loan principal in dollars. Must be a valid currency amount from
+            $100 to $1,000,000 inclusive, with at most two decimal places.
+            Any other value returns a 400 error with status REJECTED.
+          minimum: 100
+          maximum: 1000000
+          example: 25000.00
+        loanTermInMonths:
+          type: integer
+          format: int32
+          description: >-
+            Loan term in months. Must be an integer from 3 to 360 inclusive.
+            Any other value returns a 400 error with status REJECTED.
+          minimum: 3
+          maximum: 360
+          example: 36
+        riskBand:
+          $ref: '#/components/schemas/RiskBand'
+
+    RiskBand:
+      type: string
+      description: Risk classification of the loan.
+      enum:
+        - LOW
+        - MEDIUM
+        - HIGH
+      example: MEDIUM
+
+    QuoteId:
+      type: string
+      format: uuid
+      description: >-
+        Unique identifier of the quote. Returned with 5xx errors, but never
+        with 4xx errors.
+      example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+
+    LendingApplicationResponse:
+      type: object
+      required:
+        - quoteId
+        - commissionRate
+        - totalCommission
+        - status
+      properties:
+        quoteId:
+          $ref: '#/components/schemas/QuoteId'
+        commissionRate:
+          type: number
+          description: Commission rate as a percentage (2.5 means 2.5%).
+          minimum: 0
+          example: 2.5
+        totalCommission:
+          type: number
+          description: Total commission, in the same currency as loanAmount.
+          minimum: 0
+          example: 625.00
+        status:
+          type: string
+          description: |-
+            Stage of the application.
+
+            - `PROCESSING`: Quote processing with Business
+            - `APPROVED`: Verification completed from Business
+          enum:
+            - PROCESSING
+            - APPROVED
+          example: PROCESSING
+
+    ApplicationStatus:
+      type: string
+      description: |-
+        Stage of the application.
+
+        - `REJECTED`: Validation error for Bad Request or Verification Error from backend
+        - `ACCEPTED`: Quote accepted from User
+        - `SUBMITTED`: Quote submitted for Approval
+        - `PROCESSING`: Quote processing with Business
+        - `APPROVED`: Verification completed from Business
+
+        A successful application is PROCESSING or APPROVED. A 4xx error is always
+        REJECTED. A 5xx error is ACCEPTED, SUBMITTED or
+        PROCESSING, the stage the application had reached when the error occurred.
+      enum:
+        - REJECTED
+        - ACCEPTED
+        - SUBMITTED
+        - PROCESSING
+        - APPROVED
+      example: SUBMITTED
+
+    RejectedError:
+      type: object
+      description: Returned for 4xx errors when submitting an application. It never includes a quoteId.
+      required:
+        - code
+        - status
+        - description
+      properties:
+        code:
+          type: integer
+          format: int32
+          description: Four-digit error code.
+          minimum: 1000
+          maximum: 9999
+          example: 4000
+        status:
+          type: string
+          description: |-
+            Stage of the application when the error occurred.
+
+            - `REJECTED`: Validation error for Bad Request
+          enum:
+            - REJECTED
+          example: REJECTED
+        description:
+          type: string
+          description: Detailed explanation of the error.
+          example: riskBand must be one of LOW, MEDIUM, HIGH
+
+    ServerError:
+      type: object
+      description: Returned for 5xx errors when submitting an application.
+      required:
+        - quoteId
+        - code
+        - status
+        - description
+      properties:
+        quoteId:
+          $ref: '#/components/schemas/QuoteId'
+        code:
+          type: integer
+          format: int32
+          description: Four-digit error code.
+          minimum: 1000
+          maximum: 9999
+          example: 5000
+        status:
+          type: string
+          description: |-
+            Stage of the application when the error occurred.
+
+            - `SUBMITTED`: Quote submitted for Approval
+            - `ACCEPTED`: Quote accepted from User
+            - `PROCESSING`: Quote processing with Business
+          enum:
+            - SUBMITTED
+            - ACCEPTED
+            - PROCESSING
+          example: SUBMITTED
+        description:
+          type: string
+          description: Detailed explanation of the error.
+          example: An unexpected error occurred while calculating the commission
+
+    Quote:
+      type: object
+      description: >-
+        A submitted application with its commission and status. The commission
+        fields are left out when the application failed with a 5xx error.
+      required:
+        - quoteId
+        - loanAmount
+        - loanTermInMonths
+        - riskBand
+        - status
+      properties:
+        quoteId:
+          $ref: '#/components/schemas/QuoteId'
+        loanAmount:
+          type: number
+          description: Loan principal, in the currency's major unit (e.g. dollars).
+          example: 25000.00
+        loanTermInMonths:
+          type: integer
+          format: int32
+          description: Loan term in months.
+          example: 36
+        riskBand:
+          $ref: '#/components/schemas/RiskBand'
+        commissionRate:
+          type: number
+          description: Commission rate as a percentage (2.5 means 2.5%).
+          example: 2.5
+        totalCommission:
+          type: number
+          description: Total commission, in the same currency as loanAmount.
+          example: 625.00
+        status:
+          $ref: '#/components/schemas/ApplicationStatus'
+
+    QuoteList:
+      type: object
+      required:
+        - quotes
+      properties:
+        quotes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Quote'
+
+    RetrievalError:
+      type: object
+      description: Error returned by the GET endpoint.
+      required:
+        - code
+        - description
+      properties:
+        code:
+          type: integer
+          format: int32
+          description: Four-digit error code.
+          minimum: 1000
+          maximum: 9999
+          example: 5001
+        description:
+          type: string
+          description: Detailed explanation of the error.
+          example: An unexpected error occurred while retrieving quotes
